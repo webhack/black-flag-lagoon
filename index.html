@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Чёрный флаг над лагуной</title>
+<style>
+:root{--ink:#0b1a22;--glass:rgba(8,22,30,.62);--line:rgba(231,196,128,.28);--brass:#e7c480;--paper:#f3ead6;--red:#d9523a;--green:#7fc48a;--mute:#a9b7b8;--serif:Georgia,'Times New Roman',serif;--sans:'Segoe UI',system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}
+html{color-scheme:dark}html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font:15px/1.45 var(--sans);user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#over{pointer-events:none}
+.hud{position:fixed;pointer-events:none;opacity:0;transition:opacity .5s}
+body.play .hud{opacity:1}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:6px}
+#left{left:20px;top:20px;width:272px}#stat{padding:14px 16px 15px}
+#fleet{display:none;margin-top:10px;padding:4px 16px 12px}.ally+.ally{border-top:1px solid var(--line);margin-top:10px}.ally b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px}.ally span{white-space:nowrap}.tri{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:3px}.tri small{display:block;font-size:11.5px;color:var(--mute);white-space:nowrap}.tri .bar{height:5px;margin-top:2px}
+#stat h2{font:400 19px/1.2 var(--serif);color:var(--brass);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stat small{color:var(--mute);font-size:13px}
+.row{display:flex;justify-content:space-between;margin-top:9px;font-size:13px;color:var(--mute)}
+.row b{color:var(--paper);font-weight:600;font-variant-numeric:tabular-nums}
+.eff{margin-top:3px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+#ammo small{min-width:104px}
+.bar{height:7px;margin-top:4px;background:rgba(0,0,0,.45);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;transform-origin:left;background:var(--brass);border-radius:4px;transition:transform .2s}
+#log{left:312px;right:312px;top:22px;display:flex;flex-direction:column;align-items:center;gap:6px}
+#log div{padding:6px 15px;background:var(--glass);border-radius:5px;text-align:center;border-left:3px solid var(--mute);transition:opacity .4s}
+#log .good{border-color:var(--green)}#log .bad{border-color:var(--red)}
+#map{right:20px;bottom:20px;width:196px;height:196px}
+#map canvas{position:static;width:196px;height:196px;border-radius:50%;border:2px solid var(--line)}
+#warp{right:20px;bottom:228px;width:196px;padding:7px 10px;text-align:center;font-size:14px;color:var(--mute)}#warp.on{border-color:var(--brass);color:#fff;background:rgba(70,52,20,.8);font-weight:600}
+#wx{display:none;right:20px;bottom:272px;width:196px;padding:7px 10px;text-align:center;font-size:14px;color:#cfe0e6}#wx.hot{border-color:var(--red);background:rgba(110,26,14,.85);color:#fff;font-weight:600}
+#goal{right:20px;top:20px;padding:11px 16px;text-align:right}
+#goal p{font-size:13px;color:var(--mute)}
+#pips{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+#pips i{width:22px;height:9px;border:1px solid var(--brass);border-radius:2px}#pips i.on{background:var(--brass)}
+#helm{left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:stretch;gap:10px}
+.gun{width:150px;padding:9px 13px}.gun span{font-size:13px;color:var(--mute)}.gun.act{border-color:var(--brass)}.gun.act span{color:var(--paper)}
+.gun .bar i{transition:none}
+#sail{width:172px;padding:9px 13px;text-align:center}#sail span{font-size:13px;color:var(--mute)}#sail b{color:var(--paper);font-variant-numeric:tabular-nums}
+#keys{left:20px;bottom:20px;font-size:13px;color:var(--mute);line-height:1.75;text-shadow:0 1px 3px #000}
+kbd{display:inline-block;min-width:22px;padding:0 6px;margin-right:3px;text-align:center;font:600 12px/19px var(--sans);color:var(--paper);background:rgba(8,22,30,.75);border:1px solid var(--line);border-radius:4px}
+#prompt,#board{left:50%;transform:translateX(-50%);display:none;text-align:center}
+#ammo{left:50%;bottom:92px;transform:translateX(-50%);display:flex;gap:8px}body.fight #ammo{display:none}
+#ammo div{padding:6px 12px 6px 8px;background:var(--glass);border:1px solid var(--line);border-radius:6px;font-size:14px;color:var(--mute);white-space:nowrap}#ammo small{display:block;font-size:12px;margin-left:29px}#ammo .on{border-color:var(--brass);color:#fff;background:rgba(70,52,20,.8)}#ammo .on small{color:var(--brass)}
+#prompt{bottom:160px;padding:9px 18px;font-size:16px}#prompt.ok{border-color:var(--brass);color:#fff}
+#board{bottom:20px;width:440px;padding:12px 18px}body.fight #helm{display:none}
+#board h3{font:400 20px var(--serif);color:var(--brass);margin-bottom:8px}
+#tug{display:flex;height:14px;border-radius:4px;overflow:hidden;background:#000}#tug i{background:var(--brass);width:50%;transition:width .3s}#tug u{flex:1;background:var(--red)}
+#board .row{margin-top:6px}
+.panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at center,rgba(5,14,20,.35),rgba(5,14,20,.82));z-index:5}
+.panel.show{display:flex}
+.card{width:min(660px,100%);max-height:100%;overflow:auto;padding:34px 40px;background:rgba(9,24,32,.86);border:1px solid var(--line);border-radius:8px;text-align:center}
+h1{font:400 clamp(32px,6vw,52px)/1.08 var(--serif);color:var(--brass);text-wrap:balance}
+.card>p{margin:14px auto 0;max-width:50ch;color:#d7d6c9}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px 26px;margin:24px 0 4px;text-align:left;font-size:14px;color:#c9d0cc}
+button{font:600 16px var(--sans);color:#1a1408;background:var(--brass);border:0;border-radius:5px;padding:13px 30px;margin-top:22px;cursor:pointer}
+button:hover{background:#f6d99b}button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.4;cursor:default}
+.opts{display:grid;gap:10px;margin-top:22px}
+.opts button{margin:0;text-align:left;background:rgba(231,196,128,.09);color:var(--paper);border:1px solid var(--line);padding:13px 17px}
+.opts button:hover:not(:disabled){background:rgba(231,196,128,.22)}.opts small{display:block;font-weight:400;font-size:13.5px;color:var(--mute);margin-top:2px}
+.panel.port{display:none;padding:0;background:none;pointer-events:none}.panel.port.show{display:block}.port>*,#signs>*{pointer-events:auto}.port .glass{background:rgba(8,22,30,.84)}
+#dTop{position:absolute;left:20px;top:20px;width:292px;padding:14px 16px 16px}#dCard{position:absolute;right:20px;top:20px;width:440px;max-height:calc(100% - 40px);overflow:auto;padding:18px 22px 20px}
+.port h1{font-size:27px}.port h2{font:400 27px/1.1 var(--serif);color:var(--brass)}.port h3{font:400 20px/1.2 var(--serif);color:var(--brass);margin-top:18px}
+.port .top{display:flex;justify-content:space-between;align-items:baseline;gap:14px}#dGold{color:var(--brass);font-weight:600;font-size:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.port button{margin:0;padding:9px 14px;font-size:15px;text-align:left}.port button small{display:block;font-weight:400;font-size:13px;font-variant-numeric:tabular-nums}
+#dTabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.port #dTabs button{padding:6px 10px;font-size:14px;background:rgba(231,196,128,.09);color:var(--paper);border:1px solid var(--line)}#dTabs button small{color:var(--mute);font-size:12px}.port #dTabs .on{border-color:var(--brass);background:rgba(231,196,128,.24)}
+#dFlag button{margin-top:12px;width:100%}.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.port .good,.port #dBack{background:rgba(231,196,128,.09);color:var(--paper);border:1px solid var(--line)}.port .good:hover:not(:disabled),.port #dBack:hover{background:rgba(231,196,128,.22)}.good small{color:var(--mute)}.port #dBack{padding:6px 12px;font-size:14px}
+.port p{color:#d7d6c9;font-size:14px;margin-top:8px}
+.cap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--line)}p+.cap{margin-top:12px}.cap b,.cap small{display:block}.cap>div:first-child small{color:var(--mute);font-size:13.5px}.cap button{flex:none;min-width:118px}.two{display:flex;gap:8px;flex:none}.cap .good{min-width:0}.okay{color:var(--green);padding:0 14px}
+.dyes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.port .dyes button{padding:8px 10px;font-size:14px}.dyes i{display:block;height:34px;margin-bottom:6px;border-radius:3px;border:1px solid rgba(243,234,214,.35)}.port .dyes .on{border-color:var(--brass);background:rgba(231,196,128,.24);opacity:1}
+.port .sign{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;padding:8px 16px 9px;background:rgba(58,36,18,.93);color:var(--paper);border:1px solid var(--brass);border-radius:4px;box-shadow:0 3px 14px rgba(0,0,0,.45)}.sign b{font:400 20px/1.2 var(--serif)}.sign small{color:#e3cfa4}.sign::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:22px;background:var(--brass);opacity:.7}.port .sign:hover,.port .sign.on{background:rgba(104,66,28,.96)}
+#bLeave{position:absolute;left:20px;bottom:20px;padding:12px 22px;font-size:16px}
+@media(max-width:800px){#dCard{left:10px;right:10px;top:auto;bottom:76px;width:auto;max-height:46%}#dTop{left:10px;top:10px;width:230px}}
+#split{margin-top:20px;text-align:left}#split .row{font-size:14px;margin:0 0 6px}#split input{width:100%;accent-color:var(--brass);height:24px;cursor:pointer}
+#fade{position:fixed;inset:0;background:#04090c;opacity:0;pointer-events:none;transition:opacity .25s;z-index:6}#fade.on{opacity:1}
+body.dock .hud{opacity:0}
+#orders{left:50%;bottom:92px;transform:translateX(-50%);display:none;width:min(680px,calc(100vw - 24px));padding:12px 16px 14px;border-color:var(--brass);background:rgba(8,22,30,.86)}body.ording #ammo,body.ording #prompt{visibility:hidden}
+#orders .row{margin:0 0 10px;font-size:14px;gap:16px}#oList{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}#oList div{padding:6px 8px;background:rgba(231,196,128,.09);border:1px solid var(--line);border-radius:5px;font-size:14px}#oList small{display:block;font-size:12px;color:var(--mute);margin-top:1px}#oList .off{opacity:.35}
+#pRaid{align-items:flex-end;background:none;pointer-events:none}#pRaid .glass{pointer-events:auto;width:min(480px,100%);padding:14px 20px;background:rgba(8,22,30,.86);text-align:center}#pRaid h3{font:400 24px var(--serif);color:var(--brass);margin-bottom:8px}#rTug{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--red)}#rTug i{background:var(--brass);width:50%;transition:width .3s}#pRaid button{margin-top:12px;padding:9px 18px;font-size:15px}
+#pLoot{background:linear-gradient(transparent,rgba(5,14,20,.7))}#lList{list-style:none;padding:0;margin:18px auto 0;max-width:46ch;text-align:left}#lList li{padding:9px 0;border-top:1px solid var(--line)}
+#pMap{padding:20px;gap:20px;background:rgba(5,14,20,.88)}#mapC{position:static;flex:none;border:1px solid var(--brass);border-radius:4px}#mSide{width:340px;max-height:100%;overflow:auto;padding-right:4px}#mSide .top{display:flex;justify-content:space-between;align-items:center}#mSide h2{font:400 30px var(--serif);color:var(--brass)}#mSide label{display:block;margin-top:12px;font-size:13px;color:var(--mute)}#mSide select{display:block;width:100%;margin-top:4px;padding:9px 10px;font:15px var(--sans);color:var(--paper);background:#10262f;border:1px solid var(--line);border-radius:5px}#mSide p{margin-top:10px;font-size:14px;color:#d7d6c9}#mGo{width:100%;margin-top:14px;padding:11px}#mSide .chk{display:flex;gap:9px;align-items:center;margin-top:20px;font-size:16px;color:var(--paper);cursor:pointer}#mSide .chk input{width:18px;height:18px;accent-color:var(--brass)}
+#mClose,#mList button{margin:0;padding:8px 12px;font-size:14px;text-align:left;background:rgba(231,196,128,.09);color:var(--paper);border:1px solid var(--line)}#mClose:hover,#mList button:hover{background:rgba(231,196,128,.22)}#mList{display:grid;gap:6px;margin-top:10px}#mList small{display:block;font-weight:400;font-size:12.5px;color:var(--mute)}#mList .on{border-color:var(--brass);background:rgba(231,196,128,.24)}.lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:14px;font-size:12.5px;color:var(--mute)}.lg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;border:1px solid #f2e6c4}
+@media(max-width:800px){#pMap{flex-direction:column;justify-content:flex-start;padding:12px;gap:10px}#mSide{width:100%}#oList{grid-template-columns:1fr 1fr}}
+#err{white-space:pre-wrap;text-align:left;font:13px/1.5 Consolas,monospace;color:#ffb9a8}
+@media(max-width:1180px){#ammo{gap:6px}#ammo div{padding-right:9px}#ammo small{min-width:0!important}#keys{display:none}#log{right:210px}}
+@media(min-width:801px) and (max-width:1180px){#orders{left:20px;transform:none;width:calc(100vw - 260px)}}
+@media(max-width:760px){#log{left:10px;right:10px;top:216px}#left{width:200px;left:10px;top:10px}#stat{padding:10px 12px}#fleet{display:none!important}#goal{right:10px;top:10px}#map,#warp,#wx{display:none!important}.gun{width:96px}#sail{width:120px}.card{padding:24px 20px}.ctl{grid-template-columns:1fr}#board{width:calc(100vw - 24px)}}
+.lang{display:flex;justify-content:center;gap:6px;margin-bottom:20px}.lang button{margin:0;padding:6px 14px;font-size:14px;background:rgba(231,196,128,.09);color:var(--paper);border:1px solid var(--line)}.lang button:hover{background:rgba(231,196,128,.22)}.lang [aria-pressed=true]{border-color:var(--brass);background:rgba(231,196,128,.24)}
+#err:empty{display:none}#pStart .card{padding-top:18px;padding-bottom:20px}#pStart .lang{margin-bottom:12px}#pStart h1{font-size:clamp(30px,5vw,44px)}#pStart .ctl{margin-top:18px}#pStart #bStart{margin-top:16px}
+html:not(.i18n) body>div{visibility:hidden}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="over"></canvas>
+
+<div id="left" class="hud"><div id="stat" class="glass"><h2 id="sName"></h2><small id="sCls"></small><div class="eff" id="vCap" style="color:var(--brass)"></div><div class="eff" id="vFlag" style="color:var(--green)"></div>
+  <div class="row"><span>Корпус</span><b id="vHull"></b></div><div class="bar"><i id="bHull"></i></div>
+  <div class="row"><span>Команда</span><b id="vCrew"></b></div><div class="bar"><i id="bCrew" style="background:var(--green)"></i></div><div class="eff" id="vEff"></div>
+  <div class="row"><span>Снасти и паруса</span><b id="vRig"></b></div><div class="bar"><i id="bRig" style="background:var(--paper)"></i></div><div class="eff" id="vPace"></div>
+  <div class="row"><span>Трюм</span><b id="vHold"></b></div><div class="bar"><i id="bHold"></i></div>
+  <div class="row"><span>Золото</span><b id="vGold" style="color:var(--brass)"></b></div>
+</div><div id="fleet" class="glass"></div></div>
+<div id="log" class="hud" aria-live="polite"></div>
+<div id="goal" class="hud glass"><p id="gText">Захватить кораблей</p><div id="pips"></div></div>
+<div id="helm" class="hud"><div class="gun glass" id="gL"><span>Левый борт</span><div class="bar"><i></i></div></div><div class="glass" id="sail"><span>Паруса</span> <b id="vSail"></b><div class="bar"><i id="bSail" style="background:var(--paper)"></i></div></div><div class="gun glass" id="gR"><span>Правый борт</span><div class="bar"><i></i></div></div></div>
+<div id="ammo" class="hud"></div>
+<div id="prompt" class="hud glass"></div>
+<div id="orders" class="hud glass"><div class="row"><span>Кому: <b id="oWho"></b> <kbd>Tab</kbd></span><span>Цель: <b id="oT"></b></span></div><div id="oList"></div></div>
+<div id="board" class="hud glass"><h3 id="bState">Абордаж!</h3><div id="tug"><i></i><u></u></div><div class="row"><span>Наши: <b id="tA"></b></span><span><kbd>F</kbd> рубить цепи и отойти</span><span>Враги: <b id="tB"></b></span></div></div>
+<div id="map" class="hud"><canvas id="mm" width="392" height="392"></canvas></div>
+<div id="wx" class="hud glass"></div>
+<div id="warp" class="hud glass"><kbd>X</kbd> <span id="vWarp">Время ×1</span></div>
+<div id="keys" class="hud"><kbd>W</kbd><kbd>S</kbd> паруса · <kbd>A</kbd><kbd>D</kbd> руль<br><kbd>ЛКМ</kbd>/<kbd>Пробел</kbd> залп по прицелу<br><kbd>ПКМ</kbd> держать или <kbd>C</kbd> прицел из-за борта<br><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> ядра, книппели, картечь<br><kbd>Q</kbd><kbd>E</kbd> залп левым / правым бортом<br><kbd>F</kbd> абордаж, порт, десант · <kbd>R</kbd> где порт<br><kbd>G</kbd> приказ эскадре · <kbd>M</kbd> карта · <kbd>B</kbd> флаг<br><kbd>V</kbd> пороховая бочка за корму<br><kbd>X</kbd> ускорить время: ×3, ×6<br><kbd>T</kbd> время суток · <kbd>N</kbd> звук · <kbd>P</kbd> пауза</div>
+
+<div id="pStart" class="panel show"><div class="card"><div class="lang"></div><h1>Чёрный флаг над лагуной</h1>
+  <p id="lead">Топите чужие корабли бортовыми залпами или берите их на абордаж. Захватите пять, и корона пришлёт за вами свой флагман. Награбленное продавайте в пиратских портах: там же ремонт, матросы и капитаны. Чужие города можно брать штурмом.</p>
+  <div class="ctl"><span><kbd>W</kbd><kbd>S</kbd> поставить / убрать паруса</span><span><kbd>A</kbd><kbd>D</kbd> руль</span><span><kbd>Мышь</kbd> обзор и прицел</span><span><kbd>ЛКМ</kbd> или <kbd>Пробел</kbd> бортовой залп</span><span><kbd>ПКМ</kbd> держать или <kbd>C</kbd> прицел из-за борта</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> ядра по корпусу, книппели по парусам, картечь по команде</span><span><kbd>F</kbd> абордаж, если корпус врага ниже 50% или команда ниже 40%</span><span><kbd>F</kbd> у причала: войти в порт, <kbd>R</kbd> показать ближайший</span><span><kbd>X</kbd> ускорить время, при угрозе оно само замедлится</span><span><kbd>M</kbd> карта: города, курс, торговые маршруты</span><span><kbd>G</kbd> приказ кораблям эскадры</span><span><kbd>B</kbd> поднять торговый флаг, чтобы подойти ближе</span><span><kbd>F</kbd> у чужого причала: десант, когда форт подавлен</span><span><kbd>V</kbd> сбросить за корму пороховую бочку</span></div>
+  <button id="bStart" disabled>Рисуем карту…</button><p id="err"></p></div></div>
+<div id="pChoice" class="panel"><div class="card"><h1 id="cTitle">Корабль ваш!</h1><p id="cText"></p><div id="split"><div class="row"><b id="sA"></b><span>Как поделить команду</span><b id="sB"></b></div><input id="sGive" type="range" step="1" aria-label="Сколько матросов перейдёт на захваченный корабль"></div><div class="opts">
+  <button data-n="1"><kbd>1</kbd> Взять в эскадру<small id="o1"></small></button>
+  <button data-n="2"><kbd>2</kbd> Сделать флагманом<small id="o2"></small></button>
+  <button data-n="3"><kbd>3</kbd> Разграбить и затопить<small id="o3"></small></button></div></div></div>
+<div id="pPort" class="panel port"><div id="signs"></div>
+  <div id="dTop" class="glass"><div class="top"><h1 id="dName"></h1><span id="dGold"></span></div><div id="dTabs"></div><div id="dShip"></div><div id="dFlag"></div></div>
+  <div id="dCard" class="glass"><div class="top"><h2 id="dTitle"></h2><button id="dBack">К причалу</button></div><div id="dBody"></div></div>
+  <button id="bLeave"><kbd>F</kbd> Выйти в море</button></div>
+<div id="pRaid" class="panel"><div class="glass"><h3 id="rState"></h3><div id="rTug"><i></i></div><div class="row"><span>Десант: <b id="rA"></b></span><span>Гарнизон: <b id="rB"></b></span></div><button id="bRetreat"><kbd>F</kbd> Отступить на корабль</button></div></div>
+<div id="pLoot" class="panel"><div class="card"><h1 id="lTitle"></h1><ul id="lList"></ul><button id="bOut"><kbd>F</kbd> Выйти в море</button></div></div>
+<div id="pMap" class="panel"><canvas id="mapC"></canvas><div id="mSide"><div class="top"><h2>Карта</h2><button id="mClose"><kbd>M</kbd> Закрыть</button></div>
+  <label>Откуда<select id="mFrom"></select></label><label>Куда<select id="mTo"></select></label><div id="mInfo"></div><button id="mGo">Проложить курс</button>
+  <label class="chk"><input id="mLanes" type="checkbox" checked>Торговые маршруты</label><div id="mList"></div>
+  <div class="lg"><span><i style="background:#1b1511"></i>пиратский порт</span><span><i style="background:#1f4f9c"></i>чужой город</span><span><i style="background:#7d7565"></i>разграблен</span><span><i style="background:#1d5c3a"></i>купцы</span></div></div></div>
+<div id="fade"></div>
+<div id="pPause" class="panel"><div class="card"><div class="lang"></div><h1>Пауза</h1><p>Море подождёт.</p><button id="bResume">Продолжить</button></div></div>
+<div id="pOver" class="panel"><div class="card"><h1>Корабль на дне</h1><p id="oText"></p><button id="bAgain">Начать заново</button></div></div>
+<div id="pWin" class="panel"><div class="card"><h1>Море принадлежит вам</h1><p id="wText"></p><button id="bCont">Плавать дальше</button></div></div>
+
+<script src="js/i18n.js"></script>
+<script src="js/core.js"></script>
+<script src="js/world.js"></script>
+<script src="js/shaders.js"></script>
+<script src="js/models.js"></script>
+<script src="js/crew.js"></script>
+<script src="js/ports.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+<script src="js/towns.js"></script>
+<script src="js/events.js"></script>
+<script src="js/kegs.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
