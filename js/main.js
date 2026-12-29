@@ -270,21 +270,33 @@ function tick(dt) {
 // Если это не ускорило кадр (упёрлись в лимит FPS, а не в видеокарту), возвращаем как было и больше не трогаем.
 const auto = { off: false, before: 0 };
 function adapt(raw) {
-  if (auto.off || ++frames < 40) return; slow += (raw - slow) / Math.min(60, frames - 39); if (frames < 130) return;
-  const avg = slow; slow = 0; frames = 0;
-  if (auto.before && avg > auto.before * .93) { Render.scale = auto.prev; Render.quality = 1; auto.off = true; return; }
-  if (avg > 24 && Render.scale > .5) { auto.before = avg; auto.prev = Render.scale; Render.scale = Math.max(.5, Render.scale * .82); if (Render.scale < .7) Render.quality = .65; } else auto.before = 0;
+  if (auto.off || ++frames < 6) return; auto.n = (auto.n || 0) + 1; slow += (raw - slow) / Math.min(60, auto.n); auto.t = (auto.t || 0) + raw; if (auto.n < 90 && !(auto.t > 2500 && slow > 45)) return; // чем медленнее кадры, тем раньше решаем
+  const avg = slow; slow = frames = auto.n = auto.t = 0;
+  if (auto.before && avg < 45 && avg > auto.before * .93) { Render.scale = auto.prev; Render.quality = 1; auto.off = true; return; }
+  if (avg > 24 && Render.scale > (avg > 45 ? .3 : .5)) { auto.before = avg; auto.prev = Render.scale; Render.scale = Math.max(avg > 45 ? .3 : .5, Render.scale * (avg > 45 ? .65 : .82)); if (Render.scale < .7) Render.quality = .65; if (avg > 45) Render.msaa = 0; } else auto.before = 0;
 }
 function loop(t) {
   requestAnimationFrame(loop); const raw = t - lastT; lastT = t;
-  if (raw < 200 && !document.hidden && !paused) adapt(raw);
+  if (raw < 5000 && !document.hidden && !paused) adapt(raw);
   tick(clamp(raw / 1000, .001, .05));
 }
 function fail(e) { console.error(e); $('err').textContent = tr('Не удалось запустить игру.') + '\n' + (e && e.message || e); put('bStart', startKey = 'Ошибка'); }
-setTimeout(() => {
+// Загрузка идёт шагами с паузами: ни один шаг не держит страницу долго, иначе браузер предложит её закрыть
+const progress = k => { $('bStart').textContent = tr(startKey) + ' ' + Math.round(k * 100) + '%'; };
+// Подбираем качество до начала игры: меряем настоящие кадры и упрощаем картинку, пока они слишком дорогие
+async function tune() {
+  if (Render.soft) { Render.scale = .3; Render.msaa = 0; Render.quality = .5; $('err').textContent = tr('Браузер рисует без видеокарты, поэтому игра будет сильно тормозить. Включите аппаратное ускорение в настройках браузера и перезапустите его.'); }
+  tick(.016); await gpuIdle();
+  for (let i = 0; i < 4; i++) {
+    const t = performance.now(); tick(.016); await gpuIdle(); const ms = performance.now() - t; if (ms < 45 || Render.scale <= .3) break;
+    Render.scale = Math.max(.3, Render.scale * clamp(Math.sqrt(30 / ms), .4, .85)); Render.msaa = 0; if (Render.scale < .7) Render.quality = .65; tick(.016); await gpuIdle();
+  }
+}
+setTimeout(async () => {
   try {
-    World.generate(+new URLSearchParams(location.search).get('seed') || (Math.random() * 1e9 | 0)); Render.init(canvas); Render.setWorld(); mapImg = World.minimap(); Towns.init(); chartImg = World.chart(); Game.reset();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); fail(new Error(tr('Потерян контекст WebGL. Обновите страницу.'))); });
-    ready = true; $('bStart').disabled = false; put('bStart', startKey = 'Поднять паруса'); requestAnimationFrame(t => { lastT = t; loop(t); });
+    Render.init(canvas); progress(0); await pause(20); await World.generate(+new URLSearchParams(location.search).get('seed') || (Math.random() * 1e9 | 0)); await pause(0);
+    await Render.prepare(k => progress(.05 + k * .75)); progress(.85); await pause(0); Render.setWorld(); mapImg = World.minimap(); await pause(0); Towns.init(); await pause(0); chartImg = World.chart(); Game.reset(); progress(.92); await tune();
+    if (gl.isContextLost()) return; ready = true; $('bStart').disabled = false; put('bStart', startKey = 'Поднять паруса'); requestAnimationFrame(t => { lastT = t; loop(t); });
   } catch (e) { fail(e); }
 }, 60);

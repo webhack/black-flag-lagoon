@@ -89,9 +89,9 @@ vec4 gerstN(vec2 p,float att,float sp,float t){ float x=0.,z=0.,y=1.,jx=1.,jz=1.
 const PNOISE = `
 uint pcg(uvec2 v){ v=v*1664525u+1013904223u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; return v.x^(v.y<<1u); }
 float hsh(ivec2 p,int per,int s){ p=(p+per*64)%per; return float(pcg(uvec2(p)+uvec2(s*977,s*131))&0xffffu)/65535.; }
-float pn(vec2 p,int per,int s){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.); float r[4];
-  for(int k=0;k<4;k++){ ivec2 o=ivec2(k&1,k>>1); float a=hsh(i+o,per,s)*6.2831853; r[k]=dot(vec2(cos(a),sin(a)),f-vec2(o)); }
-  return 1.5*mix(mix(r[0],r[1],u.x),mix(r[2],r[3],u.x),u.y); }
+float pg(ivec2 i,ivec2 o,vec2 f,int per,int s){ float a=hsh(i+o,per,s)*6.2831853; return dot(vec2(cos(a),sin(a)),f-vec2(o)); }
+float pn(vec2 p,int per,int s){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
+  return 1.5*mix(mix(pg(i,ivec2(0,0),f,per,s),pg(i,ivec2(1,0),f,per,s),u.x),mix(pg(i,ivec2(0,1),f,per,s),pg(i,ivec2(1,1),f,per,s),u.x),u.y); }
 float pfbm(vec2 p,int per,int oct,int s){ float a=.5,r=0.; for(int i=0;i<oct;i++){ r+=a*pn(p*float(per),per,s+i); per*=2; a*=.5; } return r; }
 float pridge(vec2 p,int per,int oct,int s){ float a=.5,r=0.; for(int i=0;i<oct;i++){ float q=1.-abs(pn(p*float(per),per,s+i)); r+=a*q*q; per*=2; a*=.5; } return r; }
 vec3 wor(vec2 p,int per,int s){ p*=float(per); ivec2 i=ivec2(floor(p)); vec2 f=fract(p); float a=9.,b=9.,id=0.;
@@ -101,7 +101,6 @@ vec3 wor(vec2 p,int per,int s){ p*=float(per); ivec2 i=ivec2(floor(p)); vec2 f=f
 // ───────────── Процедурные тайловые материалы для трипланарного наложения ─────────────
 // 0 песок · 1 трава · 2 скала · 3 лесная подстилка · 4 обшивка · 5 парусина · 6 палуба · 7 крашеные доски (альфа — маска краски)
 const MATGEN = PNOISE + `
-uniform int uLayer;
 void boards(vec2 u,float rows,float len,out float id,out vec2 loc,out float gap){ float v=u.y*rows,r=floor(v),x=u.x*len+hsh(ivec2(7,int(r)),int(rows),5),f=fract(x);
   id=hsh(ivec2(int(mod(floor(x),len))*3+1,int(r)),int(rows),9); loc=vec2(min(f,1.-f)/len,fract(v)); gap=smoothstep(0.,.06,min(loc.y,1.-loc.y))*smoothstep(0.,.004,loc.x); }
 float grain(vec2 u,float id){ float w=.012*pfbm(vec2(u.x+id,u.y),4,3,31); return pfbm(vec2(u.x+id,(u.y+w)*8.),6,5,3)+.32*pn(vec2((u.x+id)*8.,(u.y+w)*256.),8,12); }
@@ -109,6 +108,7 @@ float knot(vec2 u,float id){ vec3 c=wor(vec2(u.x+id,u.y),7,41); return (1.-smoot
 float crack(vec2 u,float id){ return smoothstep(.93,1.,1.-abs(pn(vec2((u.x+id)*6.,u.y*96.),6,44)))*smoothstep(.0,.3,pn(vec2((u.x+id)*5.,u.y*20.),5,45)); }
 float nail(vec2 loc,float rows){ return 1.-smoothstep(.0022,.0034,length(vec2(loc.x-.016,(abs(loc.y-.5)-.24)/rows))); }
 float paint(vec2 u){ float id,g; vec2 l; boards(u,10.,1.,id,l,g); return smoothstep(-.08,.1,.3+.5*grain(u,id)-1.1*max(pfbm(u,6,5,60),-.1)-.3*crack(u,id))*smoothstep(.1,.7,g); }
+#ifdef HGT
 float hgt(vec2 u){
   if(uLayer==0){ float w=pfbm(u,3,3,1); return .5+.16*sin((u.y*9.+w*1.1)*6.2831853)+.22*pfbm(u,24,4,4)+.25*w; }
   if(uLayer==1){ vec3 c=wor(u,14,2); return .45+.45*(1.-c.x)*.8+.35*pfbm(u*vec2(1,1),32,3,3)-.2*c.x+.25*pfbm(u,4,3,9); }
@@ -118,6 +118,7 @@ float hgt(vec2 u){
   if(uLayer==4||uLayer==6||uLayer==7){ float id,g; vec2 l; float R=uLayer==6?18.:10.; boards(u,R,1.,id,l,g); float h=.6+.17*grain(u,id)+.12*id-.12*knot(u,id)-.22*crack(u,id)+.05*nail(l,R); if(uLayer==7) h+=.06*paint(u); return g*h; }
   return .5+.07*sin(u.x*804.25)*sin(u.y*804.25)+.1*pn(vec2(u.x*160.,u.y*8.),8,71)+.1*pn(vec2(u.x*8.,u.y*160.),8,72)+.45*pfbm(u,3,4,2);
 }
+#else
 vec3 albedo(vec2 u,float h){
   if(uLayer==0) return mix(vec3(.62,.47,.29),vec3(.86,.73,.5),h)*(1.+.16*pfbm(u,64,2,8));
   if(uLayer==1){ float n=pfbm(u,5,4,11); return mix(vec3(.055,.095,.018),vec3(.2,.27,.06),clamp(h*.9+n*.5,0.,1.))+vec3(.09,.05,.0)*smoothstep(.1,.5,n); }
@@ -128,14 +129,18 @@ vec3 albedo(vec2 u,float h){
     c*=.68+.55*id; c=mix(c,vec3(dot(c,vec3(.42)))*vec3(1.06,1.,.9),.18+.42*w); c*=1.-.6*knot(u,id); c*=1.-.6*crack(u,id); c=mix(c,vec3(.075,.035,.02),n*.9);
     float rs=(1.-smoothstep(.0,.006,abs(l.x-.016)))*(1.-smoothstep(.0,.3,.5-abs(l.y-.5)-.0))*.0; return mix(vec3(.014,.011,.009),c,.06+.94*g)*(1.-rs); }
   float st=pfbm(u,3,5,80); return vec3(.93,.89,.8)*(.82+.5*(h-.5))*mix(vec3(1),vec3(.8,.7,.55),smoothstep(.05,.45,st)*.6);
-}`;
+}
+#endif
+`;
 
 const SHADERS = {
   fullVS: `out vec2 vUV; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUV=p; gl_Position=vec4(p*2.-1.,0,1); }`,
 
-  matAlb: MATGEN + `in vec2 vUV; out vec4 o; void main(){ float h=clamp(hgt(vUV),0.,1.); o=vec4(sqrt(clamp(albedo(vUV,h),0.,1.)),uLayer==7?paint(vUV):h); }`,
-  matNor: MATGEN + `in vec2 vUV; out vec4 o; void main(){ const float e=1./1024.; float s=uLayer==2?52.:uLayer==4||uLayer==7?20.:uLayer==6?14.:uLayer==5?9.:uLayer==0?18.:30.;
-    vec2 g=vec2(hgt(vUV+vec2(e,0))-hgt(vUV-vec2(e,0)),hgt(vUV+vec2(0,e))-hgt(vUV-vec2(0,e)))*s; vec3 n=normalize(vec3(-g,1)); float h=hgt(vUV);
+  // Высота слоя пишется в текстуру, цвет и нормаль читают её оттуда: раньше нормаль считала всю высоту пять раз, и драйвер собирал такой шейдер полминуты
+  matHgt: '#define HGT\n' + MATGEN + `in vec2 vUV; out vec4 o; void main(){ o=vec4(hgt(vUV),0,0,1); }`,
+  matAlb: MATGEN + `in vec2 vUV; out vec4 o; uniform sampler2D uHgt; void main(){ float h=clamp(texelFetch(uHgt,ivec2(gl_FragCoord.xy),0).r,0.,1.); o=vec4(sqrt(clamp(albedo(vUV,h),0.,1.)),uLayer==7?paint(vUV):h); }`,
+  matNor: `in vec2 vUV; out vec4 o; uniform sampler2D uHgt; uniform int uLayer; float H(int x,int y){ return texelFetch(uHgt,(ivec2(gl_FragCoord.xy)+ivec2(x,y))&1023,0).r; } void main(){ float s=uLayer==2?52.:uLayer==4||uLayer==7?20.:uLayer==6?14.:uLayer==5?9.:uLayer==0?18.:30.;
+    vec2 g=vec2(H(1,0)-H(-1,0),H(0,1)-H(0,-1))*s; vec3 n=normalize(vec3(-g,1)); float h=H(0,0);
     o=vec4(n.xy*.5+.5,uLayer==4?.7:uLayer==7?.55:uLayer==6?.8:uLayer==2?.8:.95,mix(.45,1.,smoothstep(.1,.6,h))); }`,
   noise: PNOISE + `in vec2 vUV; out vec4 o; void main(){ vec3 w=wor(vUV+.03*vec2(pn(vUV*8.,8,3),pn(vUV*8.,8,4)),10,1),w2=wor(vUV,26,5);
     float foam=(1.-smoothstep(0.,.32,w.y-w.x))*.65+(1.-smoothstep(0.,.35,w2.y-w2.x))*.45;

@@ -101,23 +101,32 @@ function makeNoise(rng) {
 
 // ───────────────────────── WebGL ─────────────────────────
 let gl = null;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+// Дождаться, пока видеокарта выполнит всё отправленное: тоже без остановки страницы
+async function gpuIdle() { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (!s) return; for (;;) { const r = gl.clientWaitSync(s, 0, 0); if (r !== gl.TIMEOUT_EXPIRED) break; await pause(4); } gl.deleteSync(s); }
 
+// Компиляция идёт в фоне: конструктор только запускает её, результат забирает finish(), когда ready.
+// Любой запрос статуса раньше времени останавливает страницу, пока драйвер не закончит, — так браузер решает, что она зависла
 class Program {
   constructor(name, vs, fs, tf) {
-    this.p = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    this.name = name; this.p = gl.createProgram(); this.t0 = performance.now(); this.ms = 0;
+    this.sh = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(this.p, s); return [type, src, s]; });
+    if (tf) gl.transformFeedbackVaryings(this.p, tf, gl.INTERLEAVED_ATTRIBS);
+    gl.linkProgram(this.p);
+  }
+  get ready() { return !Program.par || gl.getProgramParameter(this.p, Program.par.COMPLETION_STATUS_KHR) !== false; }
+  finish() {
+    const name = this.name; this.ms = performance.now() - this.t0;
+    if (!gl.getProgramParameter(this.p, gl.LINK_STATUS)) {
+      if (gl.isContextLost()) throw new Error(tr('Потерян контекст WebGL. Обновите страницу.'));
+      for (const [type, src, s] of this.sh) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
         const log = gl.getShaderInfoLog(s) || '', ln = +(/0:(\d+)/.exec(log) || [])[1];
         const ctx = src.split('\n').slice(Math.max(0, ln - 2), ln + 1).join('\n');
         throw new Error(`Shader ${name} (${type === gl.VERTEX_SHADER ? 'VS' : 'FS'}):\n${log}\n${ctx}`);
       }
-      gl.attachShader(this.p, s);
+      throw new Error(`Link ${name}: ` + gl.getProgramInfoLog(this.p));
     }
-    if (tf) gl.transformFeedbackVaryings(this.p, tf, gl.INTERLEAVED_ATTRIBS);
-    gl.linkProgram(this.p);
-    if (!gl.getProgramParameter(this.p, gl.LINK_STATUS)) throw new Error(`Link ${name}: ` + gl.getProgramInfoLog(this.p));
+    for (const [, , s] of this.sh) gl.deleteShader(s); this.sh = null;
     this.u = {}; let unit = 0;
     gl.useProgram(this.p);
     const n = gl.getProgramParameter(this.p, gl.ACTIVE_UNIFORMS);
@@ -127,6 +136,10 @@ class Program {
       if ([gl.SAMPLER_2D, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW].includes(a.type)) { e.unit = unit++; gl.uniform1i(loc, e.unit); }
       this.u[a.name.replace('[0]', '')] = e;
     }
+  }
+  // Дождаться всех программ, не блокируя страницу
+  static async all(list, step) {
+    const left = new Set(list); while (left.size) { for (const p of left) if (p.ready) { p.finish(); left.delete(p); if (step) step(1 - left.size / list.length); if (!Program.par) break; } await pause(12); }
   }
   use(vals) { gl.useProgram(this.p); return vals ? this.set(vals) : this; }
   set(vals) {

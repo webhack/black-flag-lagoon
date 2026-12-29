@@ -4,16 +4,19 @@ const STRIDE = 14 * 4, ISTRIDE = 48, PMAX = 32768, SHN = 2048;
 const NOAIM = { uAimS: [0, 0, 1, 0], uAimT: [0, 0, 1, 1], uAimC: [0, 0, 0, 0], uAimK: [0, 0, 0, 0] };
 
 const Render = {
-  quality: 1, scale: 1, expo: .4, hurt: 0, sun: [0, 1, 0], sunCol: [1, 1, 1], pcur: 0, phead: 0, ppend: [], stamps: [], foamC: [0, 0], shKey: '',
+  quality: 1, scale: 1, msaa: 4, soft: false, expo: .4, hurt: 0, sun: [0, 1, 0], sunCol: [1, 1, 1], pcur: 0, phead: 0, ppend: [], stamps: [], foamC: [0, 0], shKey: '',
 
+  // Первая половина: контекст и запуск фоновой компиляции. Вторая — prepare
   init(canvas) {
     this.canvas = canvas;
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error(tr('Браузер не поддерживает WebGL2.'));
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error(tr('Видеокарта не поддерживает рендер в HDR-текстуры (EXT_color_buffer_float).'));
-    gl.getExtension('OES_texture_float_linear');
+    gl.getExtension('OES_texture_float_linear'); Program.par = gl.getExtension('KHR_parallel_shader_compile');
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); this.soft = /swiftshader|llvmpipe|softpipe|basic render|software/i.test(this.gpu);
     const S = SHADERS, full = HEAD + S.fullVS, P = this.P = {}, pg = (n, v, f, tf) => P[n] = new Program(n, v, f, tf);
-    for (const n of ['matAlb', 'matNor', 'noise', 'ripple', 'sky', 'terrShadow', 'skyDraw', 'foamUpd', 'down', 'up', 'post']) pg(n, full, HEAD + S[n]);
+    for (let l = 0; l < 8; l++) for (const n of ['matHgt', 'matAlb']) pg(n + l, full, HEAD + `const int uLayer=${l};\n` + S[n]);
+    for (const n of ['matNor', 'noise', 'ripple', 'sky', 'terrShadow', 'skyDraw', 'foamUpd', 'down', 'up', 'post']) pg(n, full, HEAD + S[n]);
     pg('terr', HEAD + S.terrVS, HEAD + S.terrFS);
     pg('ship', HEAD + S.solidVS, HEAD + '#define SHIP\n' + S.solidFS);
     pg('human', HEAD + '#define HUMAN\n' + S.solidVS, HEAD + S.solidFS); pg('humanD', HEAD + '#define HUMAN\n' + S.solidVS, HEAD + S.depthFS);
@@ -25,12 +28,19 @@ const Render = {
     pg('partUpd', HEAD + S.partUpdVS, HEAD + S.depthFS, ['oP', 'oV', 'oD']);
     pg('part', HEAD + S.partVS, HEAD + S.partFS);
     this.empty = gl.createVertexArray();
-
+  },
+  async prepare(step) {
+    const P = this.P; await Program.all(Object.values(P), step);
     const T = this.T = {};
     T.alb = makeTex(1024, 1024, { layers: 8, format: gl.RGBA8, mips: true, repeat: true, aniso: true });
     T.nor = makeTex(1024, 1024, { layers: 8, format: gl.RGBA8, mips: true, repeat: true, aniso: true });
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-    for (let l = 0; l < 8; l++) { this.pass(makeFbo(T.alb, null, l), 1024, 1024, 'matAlb', { uLayer: l }); this.pass(makeFbo(T.nor, null, l), 1024, 1024, 'matNor', { uLayer: l }); }
+    const hg = makeTex(1024, 1024, { format: gl.R32F, nearest: true }), fh = makeFbo(hg), tmp = [fh];
+    for (let l = 0; l < 8; l++) {
+      const fa = makeFbo(T.alb, null, l), fn = makeFbo(T.nor, null, l); tmp.push(fa, fn);
+      this.pass(fh, 1024, 1024, 'matHgt' + l); this.pass(fa, 1024, 1024, 'matAlb' + l, { uHgt: hg }); this.pass(fn, 1024, 1024, 'matNor', { uHgt: hg, uLayer: l }); await gpuIdle();
+    }
+    for (const f of tmp) gl.deleteFramebuffer(f); gl.deleteTexture(hg.t); for (let l = 0; l < 8; l++) for (const n of ['matHgt', 'matAlb']) { gl.deleteProgram(P[n + l].p); delete P[n + l]; }
     T.noise = makeTex(512, 512, { format: gl.RGBA8, mips: true, repeat: true, aniso: true }); this.pass(makeFbo(T.noise), 512, 512, 'noise');
     T.ripple = makeTex(512, 512, { mips: true, repeat: true, aniso: true }); this.pass(makeFbo(T.ripple), 512, 512, 'ripple');
     genMips(T.alb); genMips(T.nor); genMips(T.noise); genMips(T.ripple);
@@ -122,12 +132,12 @@ const Render = {
     const c = this.canvas, dpr = Math.min(devicePixelRatio || 1, 2), W = Math.max(2, Math.round(c.clientWidth * dpr)), H = Math.max(2, Math.round(c.clientHeight * dpr));
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const w = Math.max(2, Math.round(W * this.scale)), h = Math.max(2, Math.round(H * this.scale));
-    if (this.w === w && this.h === h) return;
-    this.w = w; this.h = h; const T = this.T;
+    if (this.w === w && this.h === h && this.ms === this.msaa) return;
+    this.w = w; this.h = h; this.ms = this.msaa; const T = this.T;
     for (const f of this.rtF || []) gl.deleteFramebuffer(f);
     for (const t of this.rtT || []) gl.deleteTexture(t.t);
     for (const r of this.rtR || []) gl.deleteRenderbuffer(r.rb);
-    const smp = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), rc = makeRb(w, h, gl.RGBA16F, smp), rd = makeRb(w, h, gl.DEPTH_COMPONENT24, smp);
+    const smp = Math.min(this.msaa, gl.getParameter(gl.MAX_SAMPLES)), rc = makeRb(w, h, gl.RGBA16F, smp), rd = makeRb(w, h, gl.DEPTH_COMPONENT24, smp);
     this.fMain = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fMain);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rc.rb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rd.rb);
     T.scene = makeTex(w, h); this.fScene = makeFbo(T.scene);

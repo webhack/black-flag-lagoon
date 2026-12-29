@@ -13,7 +13,8 @@ const World = {
   sea: 1, H: null, islands: [], chunks: [], ports: [],
 
   // Процедурный рельеф: острова → domain warping → гребневый fBm → капельная гидроэрозия
-  generate(seed) {
+  // Считается порциями с паузами, чтобы страница отвечала и на медленном процессоре
+  async generate(seed) {
     const rng = makeRng(seed), noise = makeNoise(rng), H = this.H = new Float32Array(HN * HN);
     this.islands = [];
     for (let tries = 0; tries < 900 && this.islands.length < 11; tries++) {
@@ -23,7 +24,7 @@ const World = {
       const a = rng() * TAU;
       this.islands.push({ x, z, r, ca: Math.cos(a), sa: Math.sin(a), el: lerp(.72, 1, rng()), peak: r * lerp(.14, .46, rng()) });
     }
-    for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
+    for (let j = 0; j < HN; j++) { if (j % 64 === 63) await pause(0); for (let i = 0; i < HN; i++) {
       const x = (i + .5) * CELL - WORLD / 2, z = (j + .5) * CELL - WORLD / 2;
       let near = false;
       for (const s of this.islands) if (Math.abs(x - s.x) < s.r * 1.6 && Math.abs(z - s.z) < s.r * 1.6) { near = true; break; }
@@ -43,9 +44,9 @@ const World = {
       }
       if (m > .02) h += .9 * noise.fbm(x * .03, z * .03, 3) * smooth(.02, .2, m);
       H[j * HN + i] = h;
-    }
-    this.erode(rng, 90000);
-    this.harbours();
+    } }
+    for (let k = 0; k < 9; k++) { this.erode(rng, 10000); await pause(0); }
+    this.harbours(); await pause(0);
     this.build(noise, rng);
   },
 
